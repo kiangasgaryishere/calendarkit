@@ -1,0 +1,861 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  Plus, 
+  Search, 
+  Folder, 
+  File, 
+  X, 
+  Edit, 
+  Trash2, 
+  ChevronLeft, 
+  ChevronRight, 
+  PanelLeftClose, 
+  PanelLeft,
+  BookOpen,
+  FolderOpen,
+  Library,
+  Menu,
+  Hash,
+  FileText,
+  ChevronDown,
+  ChevronUp,
+  Settings
+} from 'lucide-react';
+import NoteEditor, { Note as EditorNote } from './NoteEditor';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useCustomToast } from '@/lib/notifications';
+import { cn } from '@/lib/utils';
+import { 
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { Separator } from "@/components/ui/separator";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Badge } from "@/components/ui/badge";
+
+interface Note extends Omit<EditorNote, 'createdAt' | 'updatedAt'> {
+  tags: string[];
+  dateCreated: string;
+  dateModified: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface Folder {
+  id: string;
+  name: string;
+  notes: Note[];
+}
+
+const defaultFolders: Folder[] = [
+  {
+    id: '1',
+    name: 'Personal',
+    notes: [
+      {
+        id: '1',
+        title: 'Daily Routine',
+        content: '# My Daily Routine\n\n- Wake up at 6:00 AM\n- 30 minutes of exercise\n- Breakfast\n- Work from 9:00 AM to 5:00 PM\n- Evening walk\n- Dinner\n- Reading\n- Sleep by 10:30 PM',
+        tags: ['routine', 'personal', 'health'],
+        dateCreated: '2023-04-15',
+        dateModified: '2023-04-15',
+        createdAt: new Date('2023-04-15'),
+        updatedAt: new Date('2023-04-15')
+      }
+    ]
+  },
+  {
+    id: '2',
+    name: 'Work',
+    notes: [
+      {
+        id: '2',
+        title: 'Project Ideas',
+        content: '# Project Ideas\n\n## Web Application\n- Task management system\n- Personal finance tracker\n- Recipe organizer\n\n## Mobile Apps\n- Fitness tracker\n- Language learning game\n- Plant identifier',
+        tags: ['work', 'projects', 'ideas'],
+        dateCreated: '2023-04-16',
+        dateModified: '2023-04-17',
+        createdAt: new Date('2023-04-16'),
+        updatedAt: new Date('2023-04-17')
+      },
+      {
+        id: '3',
+        title: 'Meeting Notes',
+        content: '# Team Meeting - April 20\n\n## Attendees\n- John\n- Sarah\n- Michael\n- Emily\n\n## Action Items\n- [ ] Complete project proposal by Friday\n- [ ] Schedule follow-up meeting\n- [ ] Share research findings with team',
+        tags: ['work', 'meetings', 'tasks'],
+        dateCreated: '2023-04-20',
+        dateModified: '2023-04-20',
+        createdAt: new Date('2023-04-20'),
+        updatedAt: new Date('2023-04-20')
+      }
+    ]
+  }
+];
+
+const KnowledgeBase = () => {
+  const [folders, setFolders] = useState<Folder[]>(defaultFolders);
+  const [activeFolder, setActiveFolder] = useState<Folder | null>(defaultFolders[0]);
+  const [activeNote, setActiveNote] = useState<Note | null>(defaultFolders[0].notes[0]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [newFolderName, setNewFolderName] = useState('');
+  const [isAddingFolder, setIsAddingFolder] = useState(false);
+  const [isAddingNote, setIsAddingNote] = useState(false);
+  const [newNoteTitle, setNewNoteTitle] = useState('');
+  const [isRenamingFolder, setIsRenamingFolder] = useState<string | null>(null);
+  const [renameFolderValue, setRenameFolderValue] = useState('');
+  const [isFolderSectionCollapsed, setIsFolderSectionCollapsed] = useState(false);
+  const [sidebarSearchQuery, setSidebarSearchQuery] = useState('');
+  const [expandedSections, setExpandedSections] = useState<{[key: string]: boolean}>({
+    folders: true,
+    tags: false,
+    recent: false
+  });
+  const { showToast } = useCustomToast();
+  
+  useEffect(() => {
+    const savedFolders = localStorage.getItem('knowledgeFolders');
+    const savedSidebarState = localStorage.getItem('knowledgeSidebarState');
+    
+    if (savedFolders) {
+      try {
+        const parsedFolders = JSON.parse(savedFolders);
+        setFolders(parsedFolders);
+        if (parsedFolders.length > 0) {
+          setActiveFolder(parsedFolders[0]);
+          if (parsedFolders[0].notes.length > 0) {
+            setActiveNote(parsedFolders[0].notes[0]);
+          } else {
+            setActiveNote(null);
+          }
+        } else {
+          setActiveFolder(null);
+          setActiveNote(null);
+        }
+      } catch (error) {
+        console.error('Error parsing saved folders:', error);
+      }
+    }
+    
+    if (savedSidebarState) {
+      try {
+        const parsedState = JSON.parse(savedSidebarState);
+        setIsFolderSectionCollapsed(parsedState.isFolderSectionCollapsed);
+      } catch (error) {
+        console.error('Error parsing saved sidebar state:', error);
+      }
+    }
+  }, []);
+  
+  useEffect(() => {
+    localStorage.setItem('knowledgeFolders', JSON.stringify(folders));
+  }, [folders]);
+  
+  useEffect(() => {
+    localStorage.setItem('knowledgeSidebarState', JSON.stringify({ isFolderSectionCollapsed }));
+  }, [isFolderSectionCollapsed]);
+  
+  const handleAddFolder = () => {
+    if (newFolderName.trim() === '') return;
+    
+    const newFolder: Folder = {
+      id: Date.now().toString(),
+      name: newFolderName,
+      notes: []
+    };
+    
+    setFolders([...folders, newFolder]);
+    setNewFolderName('');
+    setIsAddingFolder(false);
+    
+    showToast({
+      title: "Folder created",
+      description: `Folder "${newFolderName}" has been created.`
+    });
+  };
+  
+  const handleAddNote = () => {
+    if (newNoteTitle.trim() === '' || !activeFolder) return;
+    
+    const currentDate = new Date();
+    const dateString = currentDate.toISOString().split('T')[0];
+    
+    const newNote: Note = {
+      id: Date.now().toString(),
+      title: newNoteTitle,
+      content: `# ${newNoteTitle}\n\nStart writing your note here...`,
+      tags: [],
+      dateCreated: dateString,
+      dateModified: dateString,
+      createdAt: currentDate,
+      updatedAt: currentDate
+    };
+    
+    const updatedFolders = folders.map(folder => {
+      if (folder.id === activeFolder.id) {
+        return {
+          ...folder,
+          notes: [...folder.notes, newNote]
+        };
+      }
+      return folder;
+    });
+    
+    setFolders(updatedFolders);
+    setActiveFolder(updatedFolders.find(f => f.id === activeFolder.id) || null);
+    setActiveNote(newNote);
+    setNewNoteTitle('');
+    setIsAddingNote(false);
+    
+    showToast({
+      title: "Note created",
+      description: `Note "${newNoteTitle}" has been created.`
+    });
+  };
+  
+  const handleDeleteFolder = (folderId: string) => {
+    if (folders.length === 1) {
+      showToast({
+        title: "Cannot delete",
+        description: "You need to keep at least one folder."
+      });
+      return;
+    }
+    
+    const folderToDelete = folders.find(f => f.id === folderId);
+    if (!folderToDelete) return;
+    
+    const updatedFolders = folders.filter(folder => folder.id !== folderId);
+    setFolders(updatedFolders);
+    
+    if (activeFolder && activeFolder.id === folderId) {
+      setActiveFolder(updatedFolders[0] || null);
+      setActiveNote(updatedFolders[0]?.notes[0] || null);
+    }
+    
+    showToast({
+      title: "Folder deleted",
+      description: `Folder "${folderToDelete.name}" has been deleted.`
+    });
+  };
+  
+  const handleRenameFolder = (folderId: string) => {
+    if (renameFolderValue.trim() === '') return;
+    
+    const updatedFolders = folders.map(folder => {
+      if (folder.id === folderId) {
+        return {
+          ...folder,
+          name: renameFolderValue
+        };
+      }
+      return folder;
+    });
+    
+    setFolders(updatedFolders);
+    setActiveFolder(prev => prev && {
+      ...prev,
+      name: prev.id === folderId ? renameFolderValue : prev.name
+    });
+    setIsRenamingFolder(null);
+    
+    showToast({
+      title: "Folder renamed",
+      description: `Folder has been renamed to "${renameFolderValue}".`
+    });
+  };
+  
+  const handleDeleteNote = (noteId: string) => {
+    if (!activeFolder) return;
+    
+    const updatedFolders = folders.map(folder => {
+      if (folder.id === activeFolder.id) {
+        return {
+          ...folder,
+          notes: folder.notes.filter(note => note.id !== noteId)
+        };
+      }
+      return folder;
+    });
+    
+    const updatedFolder = updatedFolders.find(f => f.id === activeFolder.id);
+    
+    setFolders(updatedFolders);
+    setActiveFolder(updatedFolder || null);
+    
+    if (activeNote && activeNote.id === noteId) {
+      setActiveNote(updatedFolder && updatedFolder.notes.length > 0 ? updatedFolder.notes[0] : null);
+    }
+    
+    showToast({
+      title: "Note deleted",
+      description: "Note has been deleted."
+    });
+  };
+  
+  const handleNoteChange = (updatedContent: string) => {
+    if (!activeNote || !activeFolder) return;
+    
+    const currentDate = new Date();
+    const dateString = currentDate.toISOString().split('T')[0];
+    
+    const updatedNote: Note = {
+      ...activeNote,
+      content: updatedContent,
+      dateModified: dateString,
+      updatedAt: currentDate
+    };
+    
+    const updatedFolders = folders.map(folder => {
+      if (folder.id === activeFolder.id) {
+        return {
+          ...folder,
+          notes: folder.notes.map(note => 
+            note.id === activeNote.id ? updatedNote : note
+          )
+        };
+      }
+      return folder;
+    });
+    
+    setFolders(updatedFolders);
+    setActiveNote(updatedNote);
+    setActiveFolder(updatedFolders.find(f => f.id === activeFolder.id) || null);
+  };
+  
+  const toggleFolderSection = () => {
+    setIsFolderSectionCollapsed(!isFolderSectionCollapsed);
+  };
+
+  const toggleSection = (section: string) => {
+    setExpandedSections(prev => ({
+      ...prev,
+      [section]: !prev[section]
+    }));
+  };
+  
+  const filteredFolders = searchQuery.trim() === '' 
+    ? folders 
+    : folders.map(folder => ({
+        ...folder,
+        notes: folder.notes.filter(note => 
+          note.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          note.content.toLowerCase().includes(searchQuery.toLowerCase())
+        )
+      })).filter(folder => folder.notes.length > 0);
+  
+  const sidebarFilteredFolders = sidebarSearchQuery.trim() === ''
+    ? folders
+    : folders.map(folder => {
+        const matchesFolder = folder.name.toLowerCase().includes(sidebarSearchQuery.toLowerCase());
+        const filteredNotes = folder.notes.filter(note => 
+          note.title.toLowerCase().includes(sidebarSearchQuery.toLowerCase())
+        );
+        
+        if (matchesFolder) return folder;
+        if (filteredNotes.length > 0) return { ...folder, notes: filteredNotes };
+        return { ...folder, notes: [] };
+      }).filter(folder => folder.name.toLowerCase().includes(sidebarSearchQuery.toLowerCase()) || folder.notes.length > 0);
+
+  // Get all unique tags from notes
+  const allTags = Array.from(new Set(
+    folders.flatMap(folder => 
+      folder.notes.flatMap(note => note.tags)
+    )
+  ));
+
+  // Get recent notes (last 5)
+  const recentNotes = folders
+    .flatMap(folder => folder.notes)
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+    .slice(0, 5);
+  
+  return (
+    <div className="flex h-full overflow-hidden animate-fade-in relative bg-background">
+      {/* Toggle button for folder section */}
+      <div className={cn(
+        "absolute z-10 transition-all duration-300 ease-in-out",
+        isFolderSectionCollapsed 
+          ? "left-2 top-3" 
+          : "left-[240px] top-3"
+      )}>
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={toggleFolderSection}
+                className="h-7 w-7 rounded-full shadow-sm border border-border/50 bg-background/80 hover:bg-accent"
+              >
+                {isFolderSectionCollapsed ? <PanelLeft className="h-3.5 w-3.5" /> : <PanelLeftClose className="h-3.5 w-3.5" />}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right">
+              {isFolderSectionCollapsed ? "Show explorer" : "Hide explorer"}
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      </div>
+      
+      {/* Left sidebar - Folders */}
+      <div 
+        className={cn(
+          "bg-muted/80 flex flex-col h-full transition-all duration-300 ease-in-out",
+          isFolderSectionCollapsed ? "w-0 opacity-0 -translate-x-full" : "w-64 opacity-100 translate-x-0"
+        )}
+      >
+        <div className="p-3 border-b border-border">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <FileText className="h-5 w-5 text-primary" />
+              <h2 className="font-semibold text-sm">KNOWLEDGE BASE</h2>
+            </div>
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button 
+                    variant="ghost" 
+                    size="icon" 
+                    className="h-7 w-7 rounded-sm hover:bg-accent"
+                  >
+                    <Settings className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right">Settings</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          </div>
+          
+          <div className="relative mb-3">
+            <Search className="absolute left-2 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              value={sidebarSearchQuery}
+              onChange={(e) => setSidebarSearchQuery(e.target.value)}
+              placeholder="Search..."
+              className="pl-8 h-8 text-sm bg-background/50 border-muted"
+            />
+            {sidebarSearchQuery && (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setSidebarSearchQuery('')}
+                className="absolute right-1 top-1/2 transform -translate-y-1/2 h-6 w-6"
+              >
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            )}
+          </div>
+        </div>
+        
+        <ScrollArea className="flex-1">
+          <div className="p-1">
+            {/* Folders Section */}
+            <div className="mb-2">
+              <div 
+                className="flex items-center justify-between px-2 py-1 text-xs text-muted-foreground hover:bg-accent/50 cursor-pointer"
+                onClick={() => toggleSection('folders')}
+              >
+                <div className="flex items-center gap-1">
+                  {expandedSections.folders ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                  <span className="uppercase font-medium">Folders</span>
+                </div>
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button 
+                        variant="ghost" 
+                        size="icon" 
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setIsAddingFolder(true);
+                        }}
+                        className="h-6 w-6 rounded-sm hover:bg-accent"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="right">Add folder</TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              </div>
+              
+              {expandedSections.folders && (
+                <div className="mt-1 ml-2 space-y-0.5">
+                  {isAddingFolder && (
+                    <div className="mb-2 flex gap-1 px-2">
+                      <Input
+                        value={newFolderName}
+                        onChange={(e) => setNewFolderName(e.target.value)}
+                        placeholder="Folder name"
+                        className="h-7 text-xs bg-background/50 border-muted"
+                        autoFocus
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleAddFolder();
+                          if (e.key === 'Escape') setIsAddingFolder(false);
+                        }}
+                      />
+                      <Button
+                        onClick={() => handleAddFolder()}
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  )}
+                  
+                  {sidebarFilteredFolders.length === 0 ? (
+                    <div className="text-xs text-muted-foreground text-center p-2">
+                      No folders found
+                    </div>
+                  ) : (
+                    <div className="space-y-0.5">
+                      {sidebarFilteredFolders.map(folder => (
+                        <div
+                          key={folder.id}
+                          className={cn(
+                            "flex items-center justify-between px-2 py-1 rounded-sm cursor-pointer group transition-colors text-sm",
+                            activeFolder?.id === folder.id 
+                              ? 'bg-accent text-accent-foreground' 
+                              : 'hover:bg-accent/50'
+                          )}
+                        >
+                          {isRenamingFolder === folder.id ? (
+                            <Input
+                              value={renameFolderValue}
+                              onChange={(e) => setRenameFolderValue(e.target.value)}
+                              className="h-6 text-xs bg-background/50 border-muted"
+                              autoFocus
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleRenameFolder(folder.id);
+                                if (e.key === 'Escape') setIsRenamingFolder(null);
+                              }}
+                              onBlur={() => handleRenameFolder(folder.id)}
+                            />
+                          ) : (
+                            <div
+                              className="flex items-center gap-1.5 flex-1"
+                              onClick={() => {
+                                setActiveFolder(folder);
+                                setActiveNote(folder.notes.length > 0 ? folder.notes[0] : null);
+                              }}
+                            >
+                              {activeFolder?.id === folder.id ? (
+                                <FolderOpen className="h-3.5 w-3.5 flex-shrink-0 text-primary" />
+                              ) : (
+                                <Folder className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
+                              )}
+                              <span className="text-xs truncate">{folder.name}</span>
+                              <Badge variant="outline" className="ml-auto text-[10px] px-1 py-0 h-4 min-w-4 flex items-center justify-center">
+                                {folder.notes.length}
+                              </Badge>
+                            </div>
+                          )}
+                          
+                          {activeFolder?.id === folder.id && !isRenamingFolder && (
+                            <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
+                              <TooltipProvider>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setIsRenamingFolder(folder.id);
+                                        setRenameFolderValue(folder.name);
+                                      }}
+                                      className="h-5 w-5 rounded-sm"
+                                    >
+                                      <Edit className="h-3 w-3" />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="right">Rename folder</TooltipContent>
+                                </Tooltip>
+                              </TooltipProvider>
+                              
+                              <TooltipProvider>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleDeleteFolder(folder.id);
+                                      }}
+                                      className="h-5 w-5 rounded-sm text-destructive"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="right">Delete folder</TooltipContent>
+                                </Tooltip>
+                              </TooltipProvider>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+            
+            {/* Tags Section */}
+            <div className="mb-2">
+              <div 
+                className="flex items-center justify-between px-2 py-1 text-xs text-muted-foreground hover:bg-accent/50 cursor-pointer"
+                onClick={() => toggleSection('tags')}
+              >
+                <div className="flex items-center gap-1">
+                  {expandedSections.tags ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                  <span className="uppercase font-medium">Tags</span>
+                </div>
+              </div>
+              
+              {expandedSections.tags && (
+                <div className="mt-1 ml-2 space-y-0.5">
+                  {allTags.length === 0 ? (
+                    <div className="text-xs text-muted-foreground text-center p-2">
+                      No tags found
+                    </div>
+                  ) : (
+                    <div className="space-y-0.5">
+                      {allTags.map(tag => (
+                        <div
+                          key={tag}
+                          className="flex items-center px-2 py-1 rounded-sm cursor-pointer hover:bg-accent/50 text-sm"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <Hash className="h-3.5 w-3.5 text-muted-foreground" />
+                            <span className="text-xs truncate">{tag}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+            
+            {/* Recent Notes Section */}
+            <div className="mb-2">
+              <div 
+                className="flex items-center justify-between px-2 py-1 text-xs text-muted-foreground hover:bg-accent/50 cursor-pointer"
+                onClick={() => toggleSection('recent')}
+              >
+                <div className="flex items-center gap-1">
+                  {expandedSections.recent ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                  <span className="uppercase font-medium">Recent</span>
+                </div>
+              </div>
+              
+              {expandedSections.recent && (
+                <div className="mt-1 ml-2 space-y-0.5">
+                  {recentNotes.length === 0 ? (
+                    <div className="text-xs text-muted-foreground text-center p-2">
+                      No recent notes
+                    </div>
+                  ) : (
+                    <div className="space-y-0.5">
+                      {recentNotes.map(note => (
+                        <div
+                          key={note.id}
+                          className="flex items-center px-2 py-1 rounded-sm cursor-pointer hover:bg-accent/50 text-sm"
+                          onClick={() => {
+                            // Find folder containing this note
+                            const folder = folders.find(f => f.notes.some(n => n.id === note.id));
+                            if (folder) {
+                              setActiveFolder(folder);
+                              setActiveNote(note);
+                            }
+                          }}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <FileText className="h-3.5 w-3.5 text-muted-foreground" />
+                            <span className="text-xs truncate">{note.title}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </ScrollArea>
+      </div>
+      
+      {/* Middle section - Notes */}
+      <div className={cn(
+        "border-r border-border flex flex-col h-full transition-all duration-300 ease-in-out bg-muted/30",
+        isFolderSectionCollapsed ? "w-72" : "w-64"
+      )}>
+        <div className="p-3 border-b border-border">
+          <div className="relative mb-3">
+            <Search className="absolute left-2 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search notes..."
+              className="pl-8 h-8 text-sm bg-background/50 border-muted"
+            />
+            {searchQuery && (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-1 top-1/2 transform -translate-y-1/2 h-6 w-6"
+              >
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            )}
+          </div>
+          
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              {activeFolder && <BookOpen className="h-4 w-4 text-primary" />}
+              <h2 className="font-medium text-xs uppercase">
+                {activeFolder ? activeFolder.name : 'Notes'}
+              </h2>
+            </div>
+            
+            {activeFolder && (
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setIsAddingNote(true)}
+                      className="h-6 w-6 rounded-sm hover:bg-accent"
+                      disabled={!activeFolder}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">Add note</TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            )}
+          </div>
+        </div>
+        
+        <ScrollArea className="flex-1">
+          <div className="p-1">
+            {isAddingNote && (
+              <div className="mb-2 flex gap-1 p-2">
+                <Input
+                  value={newNoteTitle}
+                  onChange={(e) => setNewNoteTitle(e.target.value)}
+                  placeholder="Note title"
+                  className="h-7 text-xs bg-background/50 border-muted"
+                  autoFocus
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleAddNote();
+                    if (e.key === 'Escape') setIsAddingNote(false);
+                  }}
+                />
+                <Button
+                  onClick={() => handleAddNote()}
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            )}
+            
+            <div className="space-y-0.5">
+              {activeFolder && (
+                filteredFolders
+                  .find(f => f.id === activeFolder.id)
+                  ?.notes.map(note => (
+                    <div
+                      key={note.id}
+                      className={cn(
+                        "flex items-center justify-between p-2 rounded-sm cursor-pointer group transition-colors",
+                        activeNote?.id === note.id 
+                          ? 'bg-accent text-accent-foreground' 
+                          : 'hover:bg-accent/50'
+                      )}
+                    >
+                      <div
+                        className="flex items-start gap-1.5 flex-1"
+                        onClick={() => setActiveNote(note)}
+                      >
+                        <FileText className="h-3.5 w-3.5 mt-0.5 flex-shrink-0 text-muted-foreground" />
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-xs font-medium truncate">{note.title}</span>
+                          <span className="text-[10px] text-muted-foreground">
+                            {note.dateModified}
+                          </span>
+                        </div>
+                      </div>
+                      
+                      {activeNote?.id === note.id && (
+                        <TooltipProvider>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteNote(note.id);
+                                }}
+                                className="h-5 w-5 opacity-0 group-hover:opacity-100 transition-opacity text-destructive rounded-sm"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="right">Delete note</TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                      )}
+                    </div>
+                  ))
+              )}
+              
+              {activeFolder && filteredFolders.find(f => f.id === activeFolder.id)?.notes.length === 0 && (
+                <div className="text-xs text-muted-foreground text-center p-4 bg-background/20 rounded-sm mt-2">
+                  {searchQuery ? 'No notes found' : 'No notes in this folder'}
+                </div>
+              )}
+            </div>
+          </div>
+        </ScrollArea>
+      </div>
+      
+      {/* Main content - Editor */}
+      <div className="flex-1 h-full transition-all duration-300 ease-in-out bg-background">
+        {activeNote ? (
+          <NoteEditor
+            note={activeNote}
+            onChange={handleNoteChange}
+          />
+        ) : (
+          <div className="h-full flex flex-col items-center justify-center text-muted-foreground p-6">
+            <BookOpen className="h-12 w-12 mb-4 opacity-20" />
+            <p className="text-sm font-medium mb-2">
+              {activeFolder ? 'Select a note or create a new one' : 'Select a folder'}
+            </p>
+            <p className="text-xs max-w-md text-center">
+              {activeFolder 
+                ? 'Click the + button in the notes panel to create your first note' 
+                : 'Select a folder from the sidebar to view and manage notes'}
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default KnowledgeBase;

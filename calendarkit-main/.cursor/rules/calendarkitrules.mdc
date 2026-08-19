@@ -1,0 +1,12 @@
+---
+description: 
+globs: 
+alwaysApply: true
+---
+---
+description: this files contins core features and functionlties of the calendarkit proeject
+globs: 
+alwaysApply: false
+---
+[Project.md](mdc:Project.md)
+
